@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+*.local
+
+.mongo-*/
+ui-test-*.png
+preview-first-screen.png
