@@ -16,6 +16,7 @@ async function call(path, options = {}) {
 export const api = {
   health: () => call('/health'),
   login: (body) => call('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+  bootstrapAdmin: (body) => call('/auth/bootstrap-admin', { method: 'POST', body: JSON.stringify(body) }),
   register: (body) => call('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   me: () => call('/auth/me'),
   imports: () => call('/imports'),

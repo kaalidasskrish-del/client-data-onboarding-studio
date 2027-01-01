@@ -91,6 +91,11 @@ export default function App() {
   const [role, setRole] = useState(''); const [dept, setDept] = useState(''); const [auditDept, setAuditDept] = useState('all');
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [loginMsg, setLoginMsg] = useState('');
+  // One-time first-Admin setup, reachable only via ?bootstrap=1. The server
+  // accepts it only while zero accounts exist; afterwards it returns 403.
+  const [showBootstrap] = useState(() => new URLSearchParams(window.location.search).get('bootstrap') === '1');
+  const [bootEmail, setBootEmail] = useState(''); const [bootPassword, setBootPassword] = useState('');
+  const [bootMsg, setBootMsg] = useState(''); const [bootBusy, setBootBusy] = useState(false);
   const [screen, setScreen] = useState('overview');
   const [fileInfo, setFileInfo] = useState(null);
   const [headers, setHeaders] = useState([]); const [rows, setRows] = useState([]);
@@ -290,6 +295,18 @@ export default function App() {
     const u = { email, roleId: role, role: roleInfo.label, title: roleInfo.title, deptId: dept, dept: deptLabel(dept) };
     setUser(u); setScreen(ACCESS[role][dept].screens[0]);
     log('Authority sign-in (preview — API unreachable)', `${u.role} · ${u.dept} · ${u.title}`, u);
+  }
+  async function onBootstrap(e) {
+    e.preventDefault();
+    setBootBusy(true); setBootMsg('');
+    try {
+      const out = await api.bootstrapAdmin({ email: bootEmail, password: bootPassword });
+      setBootPassword('');
+      setBootMsg(out.message || 'First Admin created. Now log in as Admin · Engineering.');
+      setEmail(bootEmail); setRole('admin'); setDept('engineering');
+    } catch (err) {
+      setBootMsg(err.message || 'Could not create the first Admin.');
+    } finally { setBootBusy(false); }
   }
   function resetImport() {
     setResults([]); setProcessed(0); setApprovalStatus('draft'); setApprover(''); setReviewNote('');
@@ -560,6 +577,18 @@ export default function App() {
               <motion.button className="primary" type="submit" {...hover} disabled={!role || role === 'other' || !dept || !ACCESS[role]?.[dept]}>Enter studio as {roleInfo?.label || 'authority'}{dept ? ` · ${deptLabel(dept)}` : ''} →</motion.button>
             </form>
             <p className="note" role="status" aria-live="polite">{loginMsg || 'Unauthorized users cannot proceed. Real JWT + server-side role enforcement arrives with the backend step.'}</p>
+            {showBootstrap && (
+              <form onSubmit={onBootstrap} aria-label="Create first Admin">
+                <h3>Create first Admin</h3>
+                <p>One-time setup. This works only while no account exists yet; after that it is closed permanently.</p>
+                <div className="field"><label htmlFor="bootstrap-email">Admin email</label>
+                  <input id="bootstrap-email" name="email" type="email" autoComplete="email" required placeholder="you@company.com" value={bootEmail} onChange={(e) => setBootEmail(e.target.value)} /></div>
+                <div className="field"><label htmlFor="bootstrap-password">Admin password</label>
+                  <input id="bootstrap-password" name="password" type="password" autoComplete="current-password" required minLength={8} placeholder="8+ characters" value={bootPassword} onChange={(e) => setBootPassword(e.target.value)} /></div>
+                <motion.button className="primary" type="submit" {...hover} disabled={bootBusy}>{bootBusy ? 'Creating…' : 'Create first Admin'}</motion.button>
+                <p className="note" role="status" aria-live="polite">{bootMsg}</p>
+              </form>
+            )}
           </motion.section>
         </section>
       ) : (

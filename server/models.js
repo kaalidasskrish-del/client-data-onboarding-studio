@@ -88,10 +88,18 @@ export const CommentSchema = new Schema({
   text: { type: String, required: true, maxlength: 2000 },
 }, { timestamps: true });
 
+// Singleton claim for the one-time first-Admin bootstrap. The fixed _id makes
+// claiming atomic across serverless instances: only one request can create it.
+export const BootstrapStateSchema = new Schema({
+  _id: { type: String, required: true },
+  claimedAt: { type: Date, default: Date.now },
+});
+
 export function getModels() {
   const m = (name, schema) => mongoose.models[name] || mongoose.model(name, schema);
   return {
     Workspace: m('Workspace', WorkspaceSchema), User: m('User', UserSchema), Invite: m('Invite', InviteSchema),
+    BootstrapState: m('BootstrapState', BootstrapStateSchema),
     ImportJob: m('ImportJob', ImportJobSchema), Customer: m('Customer', CustomerSchema),
     AuditLog: m('AuditLog', AuditLogSchema), ChatMessage: m('ChatMessage', ChatMessageSchema),
     InternalMail: m('InternalMail', InternalMailSchema), Comment: m('Comment', CommentSchema),

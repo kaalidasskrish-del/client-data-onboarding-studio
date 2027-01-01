@@ -51,6 +51,11 @@ test('seed admin, invite operator+approver, register, login', { timeout: 120000 
   const adminLogin = await request(ctx.app).post('/api/auth/login')
     .send({ email: 'admin@example.com', password: 'admin-password-1', role: 'admin', department: 'engineering' });
   assert.equal(adminLogin.status, 200);
+  // Bootstrap is closed once any user exists (real MongoDB).
+  const bootstrap = await request(ctx.app).post('/api/auth/bootstrap-admin')
+    .send({ email: 'second-admin@example.com', password: 'long-enough-1' });
+  assert.equal(bootstrap.status, 403);
+  assert.equal(await User.countDocuments(), 1);
   ctx.adminToken = adminLogin.body.token;
 
   for (const [key, email, role, department] of [

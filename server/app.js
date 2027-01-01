@@ -47,6 +47,74 @@ export function createApp({ config, models }) {
   app.get('/api/health', (req, res) => res.json({ ok: true, service: 'client-data-onboarding-studio' }));
 
   // ---- Auth: invite-only, no public signup ----
+  // One-time first-Admin bootstrap: works ONLY while zero users exist.
+  // A singleton claim document (fixed _id) makes the claim atomic across
+  // instances, so two simultaneous attempts cannot both create an Admin;
+  // an in-process queue serialises attempts within one instance too.
+  // Once any user exists this returns 403 permanently.
+  let bootstrapQueue = Promise.resolve();
+  async function handleBootstrap(req, res, next) {
+    let claimed = false;
+    let created = false;
+    try {
+      const email = String(req.body?.email || '').toLowerCase().trim();
+      const password = req.body?.password;
+      const name = String(req.body?.name || '').trim().slice(0, 80) || 'Admin';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 8)
+        throw err(400, 'A valid email and a password of 8+ characters are required.');
+      if (await models.User.countDocuments() > 0)
+        throw err(403, 'Bootstrap is closed: an account already exists. Log in or ask an Admin for an invite.');
+      try {
+        await models.BootstrapState.create({ _id: 'first-admin' });
+        claimed = true;
+      } catch (e) {
+        if (e.code !== 11000) throw e;
+        // Claim already taken. If a user now exists, bootstrap is closed for
+        // good. If no user exists and the claim is stale (crashed attempt),
+        // release it once and retry; otherwise another attempt is in flight.
+        if (await models.User.countDocuments() > 0)
+          throw err(403, 'Bootstrap is closed: an account already exists. Log in or ask an Admin for an invite.');
+        const staleBefore = new Date(Date.now() - 5 * 60 * 1000);
+        const released = await models.BootstrapState.deleteOne({ _id: 'first-admin', claimedAt: { $lt: staleBefore } });
+        if (!released?.deletedCount)
+          throw err(403, 'Bootstrap is already in progress. Wait a moment, then log in.');
+        await models.BootstrapState.create({ _id: 'first-admin' });
+        claimed = true;
+      }
+      // Re-check after claiming: a user may have been seeded meanwhile.
+      if (await models.User.countDocuments() > 0)
+        throw err(403, 'Bootstrap is closed: an account already exists. Log in or ask an Admin for an invite.');
+      let workspace = await models.Workspace.findOne({ name: 'Client Onboarding' });
+      if (!workspace) workspace = await models.Workspace.create({ name: 'Client Onboarding' });
+      const user = await models.User.create({
+        workspaceId: workspace._id, email, name,
+        passwordHash: await bcrypt.hash(password, 12), role: 'admin', department: 'engineering',
+      });
+      created = true;
+      await audit(user, 'First Admin created via bootstrap', 'admin · engineering');
+      res.status(201).json({
+        ok: true,
+        message: 'First Admin created. Now log in as Admin · Engineering.',
+        user: publicUser(user),
+      });
+    } catch (e) {
+      // Transient failure before creation: release our claim so a retry works.
+      // If a user exists now, keep the claim so bootstrap stays closed.
+      if (claimed && !created) {
+        try {
+          if (await models.User.countDocuments() === 0)
+            await models.BootstrapState.deleteOne({ _id: 'first-admin' });
+        } catch { /* claim stays; stale-claim release above covers retry */ }
+      }
+      next(e.code === 11000
+        ? err(403, 'Bootstrap is closed: an account already exists. Log in or ask an Admin for an invite.')
+        : e);
+    }
+  }
+  app.post('/api/auth/bootstrap-admin', (req, res, next) => {
+    bootstrapQueue = bootstrapQueue.then(() => handleBootstrap(req, res, next)).catch(() => {});
+  });
+
   app.post('/api/auth/register', async (req, res, next) => {
     try {
       const { inviteToken, name, password } = req.body || {};
